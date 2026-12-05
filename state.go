@@ -25,7 +25,7 @@ const (
 	svcBox      = "dun-sb"
 	svcWeb      = "dun"
 	rulePrefix  = "dun ws "
-	repo        = "9568568-SBS/Dunn"
+	repo        = "9568568/Dunn"
 )
 
 type DNSRecord struct {

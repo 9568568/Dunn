@@ -21,13 +21,13 @@ dun 是一个 Go 写的单文件程序。节点由官方 sing-box 跑，伪装�
 登录 VPS，执行：
 
 ```bash
-bash <(curl -fsSL https://github.com/9568568-SBS/Dunn/releases/latest/download/install.sh)
+bash <(curl -fsSL https://github.com/9568568/Dunn/releases/latest/download/install.sh)
 ```
 
 Alpine 默认没有 bash 和 curl，换成这一条：
 
 ```sh
-wget -qO- https://github.com/9568568-SBS/Dunn/releases/latest/download/install.sh | sh
+wget -qO- https://github.com/9568568/Dunn/releases/latest/download/install.sh | sh
 ```
 
 一键安装要先有 Release：给仓库打一个 `v*` 的 tag，GitHub Actions 会自动编译 amd64、arm64 两个版本并发布。没有 Release 时可以看「自己编译」。
