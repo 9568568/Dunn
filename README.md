@@ -1,6 +1,6 @@
 # dun 盾
 
-> 本仓库基于 [byJoey/dun](https://github.com/byJoey/dun) 1.1.4 修改，只改了纯 IPv6 VPS 适配相关的部分（测 IP 时丢弃隧道出口、安装脚本支持纯 IPv6 下载等），其余功能与原项目一致，版权归原作者所有。
+> 本仓库基于 [byJoey/dun](https://github.com/byJoey/dun) 1.1.6 修改，只改了纯 IPv6 VPS 适配相关的部分（测 IP 时丢弃隧道出口、安装脚本支持纯 IPv6 下载等）、Hy2 混淆切换与 WARP 入口地址族切换，其余功能与原项目一致，版权归原作者所有。
 
 一条命令装好三种节点：Reality 偷自己、AnyTLS、套 Cloudflare 的 VLESS + WS；线路差的机器还可以加装 Hysteria2。装完输入 `dun` 就能管理。
 
@@ -12,33 +12,29 @@ dun 是一个 Go 写的单文件程序。节点由官方 sing-box 跑，伪装�
 
 ## 快速开始
 
-### 1. 准备三样东西
+准备三样东西：
 
 - 一台 VPS，root 登录。Debian、Ubuntu、CentOS、Alma、Rocky 这些带 systemd 的都行，用 OpenRC 的 Alpine 也行，amd64 和 arm64 都支持
 - 一个已经接入 Cloudflare 的域名
-- 一份 Cloudflare 凭据。可以用登录邮箱加 Global API Key，也可以只填一个限域名的 API Token
-
-### 2. 安装
+- 一份 Cloudflare 凭据。可以用登录邮箱加 Global API Key，也可以只填一个限域名的 API Token。
 
 登录 VPS，执行：
 
 ```bash
-bash <(curl -fsSL https://github.com/9568568/Dunn/releases/latest/download/install.sh)
+bash <(curl -fsSL https://github.com/9568568-SBS/Dunn/releases/latest/download/install.sh)
 ```
 
 Alpine 默认没有 bash 和 curl，换成这一条：
 
 ```sh
-wget -qO- https://github.com/9568568/Dunn/releases/latest/download/install.sh | sh
+wget -qO- https://github.com/9568568-SBS/Dunn/releases/latest/download/install.sh | sh
 ```
 
 一键安装要先有 Release：给仓库打一个 `v*` 的 tag，GitHub Actions 会自动编译 amd64、arm64 两个版本并发布。没有 Release 时可以看「自己编译」。
 
-### 3. 装协议
-
 菜单里选 `4` 三个一起装。中间会让你选 Cloudflare 凭据类型和域名，其他问题一路回车用默认值就行。装完屏幕上会打出订阅地址，复制进客户端就能用。
 
-### 4. 以后管理
+以后再管理，输入：
 
 ```bash
 dun
@@ -48,7 +44,7 @@ dun
 
 ```bash
 dun install reality      # 只装一个，reality / anytls / ws / all / hy2
-dun install hy2          # Hysteria2 单独装
+dun hy2-obfs salamander  # Hy2 混淆改 salamander，v2rayNG 才能连；改回 gecko 同理
 dun links                # 再看一遍订阅和链接
 dun log                  # 看日志
 dun syncip               # 机器换了 IP 以后同步解析
@@ -62,7 +58,7 @@ dun uninstall            # 全部卸载
 - `…/sub`：v2rayN、Shadowrocket、NekoBox 用
 - `…/clash`：Clash Verge、FlClash 这类 mihomo 客户端用，自带「自动选择」分组
 
-装了 CF WS 的话，订阅走 CF WS 的域名，VPS 的 IP 被墙了也能更新。订阅里除了原始的 CF WS 节点，还会带上一批优选地址：
+没装 CF WS 的话，订阅走 Reality 的端口，在菜单里改了 Reality 端口，订阅地址会跟着变，dun 会把新地址打出来，客户端里要删掉旧订阅重新导入。装了 CF WS 的话，订阅走 CF WS 的域名，不跟端口走，VPS 的 IP 被墙了也能更新。订阅里除了原始的 CF WS 节点，还会带上一批优选地址：
 
 - wetest 的三网优选 IP，每 3 小时自动刷新
 - 内置优选域名，刷新时逐个解析，解析不到 Cloudflare 的自动剔除
@@ -71,8 +67,6 @@ dun uninstall            # 全部卸载
 这些都在你自己的 VPS 上生成，不经过任何第三方订阅服务。订阅地址里带一段随机字符，泄露了就在菜单里重置。
 
 ## 分流
-
-### 客户端分流
 
 Clash 订阅自带分流规则，导入就能用：
 
@@ -94,18 +88,19 @@ v2rayN、Shadowrocket 用的 `/sub` 订阅装不下规则，用客户端自带�
 
 服务端另外拦两样：BT 下载，VPS 商家看到了会封机；通过节点访问内网地址，免得别人借你的节点摸进机器本地的服务。
 
-### 服务端分流：WARP 和落地代理
+## 服务端分流：WARP 和落地代理
 
 上面的分流是在客户端里选节点。这里是另一层：流量到了 VPS 以后从哪出去。比如 ChatGPT、Claude、Gemini 嫌 VPS 的 IP 不干净，就让这部分走 Cloudflare 的 WARP；想要家宽 IP，就让它走你买的住宅代理。客户端什么都不用改，所有协议的节点一起生效。
 
 菜单第 21 项进去，先加出站，再加规则。
 
-#### 出站
+### 出站
 
 **WARP**：选「添加 WARP」，dun 自动注册一个免费账号，挨个试入口，留下第一个能握手的。有 WARP+ 授权码的话可以绑上。命令行一句搞定：
 
 ```bash
 dun warp
+dun warp6 on    # WARP 隧道强制走 IPv6 入口；off 强制 IPv4 入口，auto 回到按机器自动（默认）
 ```
 
 **别的出站**：选「添加出站」，把链接粘进去，一次粘好几条也行。认这些格式：
@@ -131,7 +126,7 @@ dun out rm 家宽
 
 链接里有 `&`，命令行里记得用单引号包起来。
 
-#### 规则
+### 规则
 
 写法和 Xray、3x-ui 的路由规则一样，逗号分隔，以前用的列表可以直接粘进来：
 
@@ -190,9 +185,7 @@ dun route rm 2
 - **伪装站**：登录页每台机器随机生成，标题、文案、配色、页面结构、登录接口和报错都不一样
 - **客户端**：DNS 防泄露，分流规则
 
-## 协议说明
-
-### Hysteria2
+## Hysteria2
 
 菜单第 5 项单独装，不在「三个一起装」里。走 UDP，丢包多、晚高峰拥堵的线路上明显比 TCP 协议快，适合线路不好的机器。
 
@@ -200,9 +193,9 @@ dun route rm 2
 
 **v2rayNG 2.3.15** 导入 Hy2 链接时会使用 salamander，和 dun 默认的 gecko 对不上，握手会失败。这版可换用支持 gecko 的客户端。
 
-### 伪装站
+## 伪装站
 
-别人直接打开你的节点域名，看到的是一个登录页。随便输账号密码，都会提示用户名或密码错误。每台机器的登录页长得都不一样，想换个样子，在「伪装站」里选「换一个登录页样式」。
+别人直接打开你的节点域名，看到的是一个登录页。Reality 没装在 443 的话，要带上它的端口才能打开。随便输账号密码，都会提示用户名或密码错误。每台机器的登录页长得都不一样，想换个样子，在「伪装站」里选「换一个登录页样式」。
 
 想换成别的网站，在菜单「伪装站」里选「反代一个网站」，填个网址就行。Reality 偷自己和 CF WS 的域名会一起换过去。CF WS 的回源端口只认 Cloudflare，直接连 IP 什么都看不到。反代只在 HTTP 这一层，TLS 握手用的还是你自己域名的真证书。
 
@@ -228,25 +221,9 @@ dun route rm 2
 
 ## 常见问题
 
-### 选哪个协议，客户端怎么配
-
 **三个协议该用哪个？**
 
 优先用 Reality 偷自己，直连，速度最好。AnyTLS 也是直连，换个协议换个特征，当备用。CF WS 走 Cloudflare 中转，速度一般，但 VPS 的 IP 被墙了它照样能用，属于保底。直接导入订阅，三个都有，客户端里切换最省心。
-
-**哪些客户端能用 AnyTLS？**
-
-sing-box 官方客户端、Clash Verge Rev、FlClash 这类 mihomo 内核的客户端，还有新版的 v2rayN、Shadowrocket。Reality 和 WS 基本所有客户端都支持。
-
-**AnyTLS 和官方默认有什么不一样？**
-
-AnyTLS 靠填充打乱包长，但官方默认的填充方案人人都在用，包长分布本身就成了特征，比如认证包永远是同一个长度。dun 每台机器装的时候随机生成一份自己的方案，客户端连上以后由服务端下发，从第二条连接开始就按你的方案走。重置 AnyTLS 密码时方案也会一起换。
-
-**CF WS 很慢？**
-
-导入订阅后，在客户端里给 CF WS 那一组测个速，挑最快的。也可以把你自己测出来的好 IP 加进「自选地址」，订阅马上就有。
-
-### Cloudflare
 
 **Cloudflare API Token 怎么配？**
 
@@ -272,6 +249,14 @@ dun 会把 Cloudflare 给的具体原因和改法一起打出来。常见的几�
 
 类型选错了也不要紧：Global API Key 那一栏贴了 API Token，dun 认出来会直接按 Token 用；Token 那一栏贴了 37 位的 Key，会再问一次登录邮箱。
 
+**换了 Cloudflare 账号，或者想换个域名？**
+
+不用卸载重装，菜单 18 填新凭据就行。新凭据管不了现在的域名，dun 会列出它能管的域名让你选；还管得了，也会问一句要不要换，回车就是继续用原来的。
+
+选好以后，dun 先在新域名上建解析、签证书、写 CF WS 的规则，全部成功才切过去，中途哪一步失败，原来的节点照常用。切过去以后，再用旧凭据删掉旧域名上 dun 加的解析和规则；旧凭据已经用不了的话，会列出来让你去 CF 后台自己删。
+
+域名换了，订阅地址和所有链接都会变，客户端里要重新导入。
+
 **会动我域名的哪些设置？**
 
 只加这几样：
@@ -282,7 +267,15 @@ dun 会把 Cloudflare 给的具体原因和改法一起打出来。常见的几�
 
 整个域名的 SSL 模式不改，你原来的规则也不碰。子域名要是已经有解析，dun 会先问你，覆盖前会备份，卸载时还原。
 
-### 安装与连接
+**会动我机器上的防火墙吗？**
+
+只放行节点用到的端口。ufw、firewalld 开着，就交给它们放行。iptables 默认拦截的机器，比如甲骨文的镜像，dun 只在拦截规则前面插自己那几条，带 `dun-allow` 标记，IPv4 和 IPv6 都处理。开机规则文件 `/etc/iptables/rules.v4`、`rules.v6` 里也只加这几行，写之前用 iptables-restore 校验一遍，第一次改动前备份成 `rules.v4.dun.bak`。你原来的规则一条都不动。
+
+**443 被占了怎么办？**
+
+Reality 和 AnyTLS 默认用 443，被占了会提示换个端口，填别的也能用。机器上原来的网站不受影响，dun 的伪装站只监听本机 127.0.0.1，80 端口也不碰。
+
+占着 443 的是 nginx，又想让 Reality 也走 443，可以让 nginx 按访问的域名分流，节点域名转给 Reality，其他的照旧给网站。dun 不会自动改你的 nginx，手动的做法见 [443 被 nginx 占着，让 Reality 也走 443](docs/nginx-443.md)。
 
 **装完连不上？**
 
@@ -292,11 +285,18 @@ dun 会把 Cloudflare 给的具体原因和改法一起打出来。常见的几�
 2. CF WS 刚装好，解析可能要一两分钟才生效
 3. 客户端是不是太老。AnyTLS 要新版客户端，见下一条
 4. 输入 `dun log` 看日志，有报错截图发到群里
-5. 纯 IPv6 又跑着 WARP 的机器，见下面「纯 IPv6 + WARP 的机器上 syncip 会把 CF 出口 IP 当成公网 IP」
 
-**443 被占了怎么办？**
+**AnyTLS 和官方默认有什么不一样？**
 
-Reality 和 AnyTLS 默认用 443，被占了会提示换个端口，填别的也能用。机器上原来的网站不受影响，dun 的伪装站只监听本机 127.0.0.1，80 端口空着才会用来做跳转。
+AnyTLS 靠填充打乱包长，但官方默认的填充方案人人都在用，包长分布本身就成了特征，比如认证包永远是同一个长度。dun 每台机器装的时候随机生成一份自己的方案，客户端连上以后由服务端下发，从第二条连接开始就按你的方案走。重置 AnyTLS 密码时方案也会一起换。
+
+**哪些客户端能用 AnyTLS？**
+
+sing-box 官方客户端、Clash Verge Rev、FlClash 这类 mihomo 内核的客户端，还有新版的 v2rayN、Shadowrocket。Reality 和 WS 基本所有客户端都支持。
+
+**CF WS 很慢？**
+
+导入订阅后，在客户端里给 CF WS 那一组测个速，挑最快的。也可以把你自己测出来的好 IP 加进「自选地址」，订阅马上就有。
 
 **NAT 小鸡能用吗？**
 
@@ -309,6 +309,10 @@ Reality 和 AnyTLS 默认用 443，被占了会提示换个端口，填别的也
 **Alpine 能用吗？**
 
 能。一键命令用上面 `wget … | sh` 那条。服务交给 OpenRC 管，开机自启。日志在 `/var/log/dun-sb.log` 和 `/var/log/dun.log`，超过 20MB 会自动只留最后 2MB，不会把小鸡的硬盘写满。Hy2 端口跳跃要的 iptables，dun 会用 apk 自己装上；LXC 小鸡不给加转发规则的，Hy2 自动改成单端口。
+
+**申请证书报 No TXT record found？**
+
+Let's Encrypt 是顺着公网的 NS 委托去查验证记录的，域名的 NS 没交给 Cloudflare 就查不到。dun 碰到这种报错会用公共 DNS 查一遍 NS，告诉你现在指向哪里。免费二级域名最常见：在 Cloudflare 里加好了，但发放方那边没把 NS 改成 Cloudflare 给的两个。去发放方后台改 NS，生效后重新安装；发放方不支持改 NS 的域名用不了。
 
 **纯 IPv6 的机器能用吗？**
 
@@ -326,33 +330,17 @@ Reality 和 AnyTLS 默认用 443，被占了会提示换个端口，填别的也
 
 已经中招、还没升级的：先升级，再跑一次 `dun syncip`；或者手动在 Cloudflare 后台把两条记录改成 AAAA 指向机器真实的 IPv6（直连域名灰云、WS 域名橙云），`state.json` 里的 `ip4` 清空，再重新生成链接。注意：没修好的旧版不要再跑 `syncip`，跑一次就又写坏一次。
 
-### 域名、IP 与证书
-
-**换了 Cloudflare 账号，或者想换个域名？**
-
-不用卸载重装，菜单 18 填新凭据就行。新凭据管不了现在的域名，dun 会列出它能管的域名让你选；还管得了，也会问一句要不要换，回车就是继续用原来的。
-
-选好以后，dun 先在新域名上建解析、签证书、写 CF WS 的规则，全部成功才切过去，中途哪一步失败，原来的节点照常用。切过去以后，再用旧凭据删掉旧域名上 dun 加的解析和规则；旧凭据已经用不了的话，会列出来让你去 CF 后台自己删。
-
-域名换了，订阅地址和所有链接都会变，客户端里要重新导入。
-
-**机器换 IP 了怎么办？**
-
-输入 `dun syncip`，解析改成新 IP。订阅会自动跟着变，客户端更新一下订阅就行。`syncip` 会先重新检测 IP；如果检测到的 IPv4 是 Cloudflare 的地址（机器走了 WARP 或代理），会直接丢弃、只同步 AAAA 解析，并打印警告。
-
 **证书会过期吗？**
 
 不会。后台服务每 12 小时检查一次，剩不到 30 天就自动续，续完自动生效。想手动续就敲 `dun renew`。
 
+**机器换 IP 了怎么办？**
+
+输入 `dun syncip`，解析改成新 IP。订阅会自动跟着变，客户端更新一下订阅就行。
+
 **WARP 连不上？**
 
 有的机房封了去 WARP 的 UDP。dun 添加 WARP 时会挨个试几个入口和端口，都不通会提示你；以后想换，在菜单 21 的 WARP 里选「换个入口」。注册时报 403 或者 429，是 Cloudflare 不让这台机器注册，可以在别的机器上生成 WARP 账号，把 `wireguard://` 链接或者配置文件导进来。
-
-### 其他
-
-**会动我机器上的防火墙吗？**
-
-只放行节点用到的端口。ufw、firewalld 开着，就交给它们放行。iptables 默认拦截的机器，比如甲骨文的镜像，dun 只在拦截规则前面插自己那几条，带 `dun-allow` 标记，IPv4 和 IPv6 都处理。开机规则文件 `/etc/iptables/rules.v4`、`rules.v6` 里也只加这几行，写之前用 iptables-restore 校验一遍，第一次改动前备份成 `rules.v4.dun.bak`。你原来的规则一条都不动。
 
 **改了规则，正在用的连接会断吗？**
 

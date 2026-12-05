@@ -19,6 +19,7 @@ func usage() {
   dun                          打开管理菜单
   dun install <reality|anytls|ws|all|hy2>
   dun remove  <reality|anytls|ws|hy2>
+  dun hy2-obfs <gecko|salamander>  切换 Hy2 混淆方式（默认 gecko，v2rayNG 用 salamander）
   dun links                    查看订阅和链接
   dun mihomo                   输出 mihomo / Clash 配置
   dun cfip                     立即刷新优选 IP
@@ -33,6 +34,7 @@ func usage() {
 
 出站分流（服务端）：
   dun warp [WARP+授权码]       添加 WARP 出站，已有就测一下
+  dun warp6 <on|off|auto>      WARP 隧道入口地址族：强制 IPv6 / 强制 IPv4 / 按机器自动
   dun out add <链接> [名字]    导入出站：vless/vmess/trojan/ss/hy2/tuic/anytls/wireguard/socks5/http 链接，
                                IP:端口:用户:密码，sing-box JSON，WireGuard 配置文件路径
   dun out ls|test [名字]|rm <名字>
@@ -191,6 +193,8 @@ func main() {
 		}
 	case "links":
 		showLinks(st)
+	case "hy2-obfs":
+		hy2ObfsCmd(st, args[1:])
 	case "mihomo":
 		showMihomo(st)
 	case "cfip":
@@ -232,6 +236,8 @@ func main() {
 		uninstallAll(st)
 	case "warp":
 		warpCmd(st, args[1:])
+	case "warp6":
+		warp6Cmd(st, args[1:])
 	case "out", "outbound":
 		outCmd(st, args[1:])
 	case "route", "rule":

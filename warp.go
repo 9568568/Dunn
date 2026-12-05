@@ -142,6 +142,34 @@ func warpLabel(o *Outbound) {
 	}
 }
 
+// warpWantV6：WARP 隧道走 IPv6 入口还是 IPv4 入口。EndpointV6 显式设置时
+// 按设置走；没设置时沿用旧规则：有 IPv4 就走 IPv4 入口，纯 IPv6 的机器
+// 才走 IPv6 入口。注意这只决定隧道本身连 Cloudflare 用哪个地址族，
+// 哪些流量走 WARP 由分流规则（dun route）决定，不受这里影响。
+func warpWantV6(st *State, o *Outbound) bool {
+	if o != nil && o.Warp != nil && o.Warp.EndpointV6 != nil {
+		return *o.Warp.EndpointV6
+	}
+	return st.IP4 == "" && st.IP6 != ""
+}
+
+// parseWarp6：dun warp6 的参数。on 强制 IPv6 入口，off 强制 IPv4 入口，
+// auto 清掉显式设置、回到按机器自动。
+func parseWarp6(s string) (*bool, error) {
+	switch s {
+	case "on":
+		v := true
+		return &v, nil
+	case "off":
+		v := false
+		return &v, nil
+	case "auto":
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("只支持 on、off 或 auto，收到 %q", s)
+	}
+}
+
 // 入口：先试注册时分到的 IP 换端口，再试别的段。机房封了某个 UDP 端口时能换着用
 func warpCandidates(o *Outbound, v4 bool) []string {
 	var hosts []string

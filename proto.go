@@ -191,7 +191,7 @@ func dnsDrop(st *State, c *CF, host, id string, backup []DNSRecord) error {
 
 func wsRules(st *State, c *CF) {
 	if err := wsRulesPut(st, c); err != nil {
-		die("%v。处理好之后用菜单 10 重新应用 WS 端口", err)
+		die("%v。补好权限后用菜单 10 重新应用 WS 端口", err)
 	}
 }
 
@@ -202,14 +202,14 @@ func wsRulesPut(st *State, c *CF) error {
 		"expression": expr, "action": "route",
 		"action_parameters": map[string]any{"origin": map[string]any{"port": st.WS.PubPort}},
 	}); err != nil {
-		return fmt.Errorf("写回源规则失败：%v", err)
+		return fmt.Errorf("写回源规则失败，使用 Token 时请检查 Origin Rules 的 Edit 权限：%v", err)
 	}
 	// 只对这个子域名改 SSL 和安全级别，整个域名的设置不动
 	if err := c.RuleUpsert(zid, "http_config_settings", rulePrefix+host, map[string]any{
 		"expression": expr, "action": "set_config",
 		"action_parameters": map[string]any{"ssl": "flexible", "security_level": "essentially_off", "bic": false},
 	}); err != nil {
-		return fmt.Errorf("写配置规则失败：%v", err)
+		return fmt.Errorf("写配置规则失败，使用 Token 时请检查 Config Rules 的 Edit 权限：%v", err)
 	}
 	setting := c.Setting(zid, "websockets")
 	if c.Token != "" && setting == "" {
@@ -528,6 +528,39 @@ var hopUsable = func() bool {
 
 const hy2ClientHint = "v2rayNG 2.3.15 导入 Hy2 链接会使用 salamander，连不上 dun 的 gecko 节点。请用支持 gecko 的客户端，例如 mihomo 1.19.34 或 sing-box 1.14 及以上版本。"
 
+// hy2Hint 按当前混淆方式给客户端提示：salamander 时 v2rayNG 能直接连，
+// 不再显示 gecko 的警告。
+func hy2Hint(h *Hy2) string {
+	if h.obfsType() == "salamander" {
+		return "已用 salamander 混淆，v2rayNG 可直接导入连接。"
+	}
+	return hy2ClientHint
+}
+
+// hy2ObfsCmd 切换 Hy2 混淆方式：dun hy2-obfs <gecko|salamander>。
+// 值非法时报错退出，不动 state；切换后重新生成配置与链接并重启生效。
+func hy2ObfsCmd(st *State, args []string) {
+	args = nonEmpty(args) // main() 会在参数后补两个空串，先去掉
+	if len(args) != 1 {
+		die("用法：dun hy2-obfs <gecko|salamander>")
+	}
+	typ, err := parseObfsType(args[0])
+	if err != nil {
+		die("%v", err)
+	}
+	if st.Hy2 == nil {
+		die("还没装 Hysteria2，先装再切换")
+	}
+	if st.Hy2.obfsType() == typ {
+		ok("Hy2 混淆方式已经是 %s，不用改", typ)
+		return
+	}
+	st.Hy2.ObfsType = typ
+	applyAll(st)
+	showLinks(st)
+	ok("Hy2 混淆方式已改成 %s，订阅已同步更新", typ)
+}
+
 func installHy2(st *State) {
 	if st.Hy2 != nil {
 		warn("Hysteria2 已经装过了，改端口、换密码走管理菜单")
@@ -547,7 +580,7 @@ func installHy2(st *State) {
 	}
 	applyAll(st)
 	ok("Hysteria2 安装完成")
-	info("%s", hy2ClientHint)
+	info("%s", hy2Hint(h))
 	if h.HopStart > 0 {
 		ok("端口跳跃：UDP %d-%d 都转到 %d", h.HopStart, h.HopEnd, port)
 	}

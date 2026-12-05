@@ -43,14 +43,11 @@ type wetestCache struct {
 	Checked bool      `json:"checked"`
 }
 
-// Cloudflare 公布的地址段（https://www.cloudflare.com/ips-v4/、ips-v6），
-// 再加 WARP 出口用的 104.28.0.0/15：实测 WARP 出口 IP 104.28.215.68、104.28.247.68
-// 落在这里，它在 Cloudflare 的 ARIN 分配 NET-104-16-0-0-1 里，但不在公布的 ips-v4 列表里
 var cfNets = func() []*net.IPNet {
 	var ns []*net.IPNet
 	for _, c := range strings.Fields(`173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18
 		108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15
-		104.16.0.0/13 104.24.0.0/14 104.28.0.0/15 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32
+		104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32
 		2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32`) {
 		_, n, _ := net.ParseCIDR(c)
 		ns = append(ns, n)
@@ -145,13 +142,9 @@ func refreshWetest(st *State) (int, error) {
 	c := loadWetest()
 	c.Domains, c.Checked = aliveDomains(), true
 	items, err := fetchWetest(wetestV4)
-	if st.CFIP.V6 {
-		// IPv6 优选单独取：IPv4 那路不通时也不能卡住它
+	if err == nil && st.CFIP.V6 {
 		if v6, e := fetchWetest(wetestV6); e == nil {
 			items = append(items, v6...)
-			if err != nil {
-				err = nil
-			}
 		}
 	}
 	var good []CFAddr
@@ -280,7 +273,7 @@ func linkHy2(st *State, name string) string {
 	h := st.Hy2
 	v := url.Values{}
 	v.Set("sni", st.TLS.Host)
-	v.Set("obfs", "gecko")
+	v.Set("obfs", h.obfsType())
 	v.Set("obfs-password", h.Obfs)
 	if h.HopStart > 0 {
 		v.Set("mport", fmt.Sprintf("%d-%d", h.HopStart, h.HopEnd))
@@ -341,8 +334,11 @@ func buildNodes(st *State) []node {
 		if h.HopStart > 0 {
 			extra += fmt.Sprintf("    ports: %d-%d\n    hop-interval: %d\n", h.HopStart, h.HopEnd, h.HopSec)
 		}
-		extra += fmt.Sprintf("    obfs: gecko\n    obfs-password: %s\n    obfs-min-packet-size: %d\n    obfs-max-packet-size: %d\n",
-			q(h.Obfs), h.CMinPkt, h.CMaxPkt)
+		extra += fmt.Sprintf("    obfs: %s\n    obfs-password: %s\n", h.obfsType(), q(h.Obfs))
+		if h.obfsType() == "gecko" {
+			extra += fmt.Sprintf("    obfs-min-packet-size: %d\n    obfs-max-packet-size: %d\n",
+				h.CMinPkt, h.CMaxPkt)
+		}
 		ns = append(ns, node{n, linkHy2(st, n), fmt.Sprintf(`  - name: %s
     type: hysteria2
     server: %s

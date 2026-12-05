@@ -80,12 +80,12 @@ func showLinks(st *State) {
 	if st.Hy2 != nil {
 		l := linkHy2(st, base+"-Hy2")
 		if st.Hy2.HopStart > 0 {
-			b.WriteString("【Hysteria2】UDP，gecko 混淆 + 端口跳跃，线路差的机器用\n" + l + "\n")
+			b.WriteString(fmt.Sprintf("【Hysteria2】UDP，%s 混淆 + 端口跳跃，线路差的机器用\n", st.Hy2.obfsType()) + l + "\n")
 			b.WriteString(fmt.Sprintf("端口跳跃 %d-%d，订阅里已经带上\n", st.Hy2.HopStart, st.Hy2.HopEnd))
 		} else {
-			b.WriteString("【Hysteria2】UDP，gecko 混淆，单端口，线路差的机器用\n" + l + "\n")
+			b.WriteString(fmt.Sprintf("【Hysteria2】UDP，%s 混淆，单端口，线路差的机器用\n", st.Hy2.obfsType()) + l + "\n")
 		}
-		b.WriteString(hy2ClientHint + "\n")
+		b.WriteString(hy2Hint(st.Hy2) + "\n")
 		b.WriteString("\n")
 		qrs = append(qrs, l)
 	}
@@ -125,6 +125,7 @@ func changePort(st *State) {
 		return
 	}
 	oldPort, oldPub := curPorts(st, k)
+	oldSub := subBase(st)
 	var port int
 	if k == "hy2" {
 		port = askUDPPort(st, oldPort)
@@ -165,7 +166,26 @@ func changePort(st *State) {
 		ok("CF 回源端口已同步成 %d；客户端还是连 CF 的 443，链接不用换", pub)
 		return
 	}
+	if subMoved(st, oldSub) {
+		ok("端口已改成 %d", port)
+		return
+	}
 	ok("端口已改成 %d，订阅会自动更新，单独导入的链接要重新导入", port)
+}
+
+// 没装 CF WS 时订阅挂在 Reality 端口上，改端口或卸掉 CF WS 后旧订阅地址就失效了，要明说
+func subMoved(st *State, old string) bool {
+	now := subBase(st)
+	if old == "" || now == "" || now == old {
+		return false
+	}
+	warn("订阅地址变了，客户端里的旧订阅更新不了，要删掉重新导入：")
+	fmt.Println("  " + now + "/sub")
+	fmt.Println("  " + now + "/clash")
+	if st.WS == nil {
+		info("没装 CF WS 时订阅走 Reality 的端口，以后再改 Reality 端口还会变；装上 CF WS 后订阅走 CF 域名，不跟端口走")
+	}
+	return true
 }
 
 func resetSecret(st *State) {
@@ -196,8 +216,10 @@ func removeOne(st *State) {
 	if k == "" || !confirm("确定卸载 "+protoLabel(k)+"？", false) {
 		return
 	}
+	oldSub := subBase(st)
 	map[string]func(*State){"reality": removeReality, "anytls": removeAnyTLS, "ws": removeWS,
 		"hy2": removeHy2}[k](st)
+	subMoved(st, oldSub)
 }
 
 func serviceMenu() {
@@ -366,12 +388,6 @@ func cfipMenu(st *State) {
 func syncIP(st *State) {
 	o4, o6 := st.IP4, st.IP6
 	detectIP(st)
-	// 第二道防线：万一检测到的 IPv4 还是 Cloudflare 的地址（比如 CF 新加了出口段），
-	// 绝不能把它写进解析和链接，只同步 AAAA 解析
-	if before := st.IP4; before != "" && dropCFIP4(before) == "" {
-		warn("检测到的 IPv4 %s 是 Cloudflare 的地址（WARP 或代理出口），跳过 A 记录同步，只同步 AAAA 解析", before)
-		st.IP4 = ""
-	}
 	info("公网 IP：%s %s", st.IP4, st.IP6)
 	if o4 == st.IP4 && o6 == st.IP6 && !confirm("IP 没变，还要重写解析？", false) {
 		return

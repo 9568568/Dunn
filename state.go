@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -66,12 +67,13 @@ type AnyTLS struct {
 	Padding  []string `json:"padding,omitempty"` // 每台机器随机生成的填充方案
 }
 
-// 一律 gecko 混淆 + 端口跳跃，包长、端口段、跳跃间隔每台机器随机
+// Hy2 混淆方式：gecko（默认）或 salamander。包长、端口段、跳跃间隔每台机器随机
 type Hy2 struct {
 	Port     int    `json:"port"` // UDP
 	PubPort  int    `json:"pub_port"`
 	Password string `json:"password"`
-	Obfs     string `json:"obfs"` // gecko 密码
+	Obfs     string `json:"obfs"`                // 混淆密码
+	ObfsType string `json:"obfs_type,omitempty"` // gecko 或 salamander，空值按 gecko，兼容旧 state
 	MinPkt   int    `json:"min_pkt"`
 	MaxPkt   int    `json:"max_pkt"`
 	CMinPkt  int    `json:"cmin_pkt"` // 客户端用的另一组
@@ -79,6 +81,25 @@ type Hy2 struct {
 	HopStart int    `json:"hop_start,omitempty"`
 	HopEnd   int    `json:"hop_end,omitempty"`
 	HopSec   int    `json:"hop_sec"`
+}
+
+// obfsType 返回生效的混淆方式：只有明确写成 salamander 才用它，
+// 其余一切（空值、旧 state、非法值）都落回默认的 gecko。
+func (h *Hy2) obfsType() string {
+	if h != nil && h.ObfsType == "salamander" {
+		return "salamander"
+	}
+	return "gecko"
+}
+
+// parseObfsType 校验用户输入的混淆方式，只认 gecko 与 salamander。
+func parseObfsType(s string) (string, error) {
+	switch s {
+	case "gecko", "salamander":
+		return s, nil
+	default:
+		return "", fmt.Errorf("混淆方式只支持 gecko 或 salamander，收到 %q", s)
+	}
 }
 
 type WS struct {
@@ -117,12 +138,13 @@ type Outbound struct {
 }
 
 type WarpAcct struct {
-	ID      string `json:"id"`
-	Token   string `json:"token"`
-	Type    string `json:"type,omitempty"` // free / limited（WARP+）/ unlimited
-	License string `json:"license,omitempty"`
-	Peer4   string `json:"peer4,omitempty"` // 注册时分到的入口
-	Peer6   string `json:"peer6,omitempty"`
+	ID         string `json:"id"`
+	Token      string `json:"token"`
+	Type       string `json:"type,omitempty"` // free / limited（WARP+）/ unlimited
+	License    string `json:"license,omitempty"`
+	Peer4      string `json:"peer4,omitempty"` // 注册时分到的入口
+	Peer6      string `json:"peer6,omitempty"`
+	EndpointV6 *bool  `json:"endpoint_v6,omitempty"` // WARP 隧道走 IPv6 入口还是 IPv4 入口：nil 按机器自动（有 IPv4 走 IPv4、纯 IPv6 走 IPv6），显式 true/false 强制
 }
 
 // 分流规则：Items 是规范化后的条目，比如 geosite:openai、claude.ai、tiktok

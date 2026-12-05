@@ -474,15 +474,6 @@ func traceIP(network, u string) (string, bool) {
 	return ip, tunnelExit(ip, warp)
 }
 
-// 检测到的 IPv4 落在 Cloudflare 网段里，说明出口走了 WARP 或代理，这个地址不是本机的。
-// 写进解析和链接会让节点连不上：直连协议被 CF 截获握手，CF WS 回源也指到 CF 自己。直接丢掉，按纯 IPv6 处理
-func dropCFIP4(ip string) string {
-	if ip != "" && isCFIP(ip) {
-		return ""
-	}
-	return ip
-}
-
 func detectIP(st *State) {
 	oldIP4 := st.IP4
 	if ip, tun := traceIP("tcp4", "https://1.1.1.1/cdn-cgi/trace"); tun {
@@ -495,9 +486,6 @@ func detectIP(st *State) {
 	} else {
 		st.IP6 = ip
 	}
-	// 兜底：不管这个 IPv4 是刚测到的还是以前存下来的，只要落在 Cloudflare 段
-	// （WARP 或代理出口），就不是机器的地址，直接丢掉，只按纯 IPv6 处理
-	st.IP4 = dropCFIP4(st.IP4)
 	if st.IP4 == "" && st.IP6 == "" {
 		die("拿不到公网 IP，检查网络")
 	}
