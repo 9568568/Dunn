@@ -365,13 +365,55 @@ func warpPick(st *State, o *Outbound) bool {
 	return false
 }
 
-func addWarp(st *State, license string) bool {
+// parseWarpAddArgs 解析 dun warp 的参数：--ipv6/--ipv4（也接受不带 --
+// 的 ipv6/ipv4）指定注册时 WARP 隧道的入口地址族，其余第一个参数
+// 当授权码。两个地址族都指定时报错。
+func parseWarpAddArgs(args []string) (license string, v6 *bool, err error) {
+	for _, a := range args {
+		switch a {
+		case "--ipv6", "ipv6":
+			if v6 != nil && !*v6 {
+				return "", nil, fmt.Errorf("不能同时指定 --ipv6 和 --ipv4")
+			}
+			t := true
+			v6 = &t
+		case "--ipv4", "ipv4":
+			if v6 != nil && *v6 {
+				return "", nil, fmt.Errorf("不能同时指定 --ipv6 和 --ipv4")
+			}
+			f := false
+			v6 = &f
+		default:
+			if license != "" {
+				return "", nil, fmt.Errorf("多余的参数 %q，授权码只能给一个", a)
+			}
+			license = a
+		}
+	}
+	return license, v6, nil
+}
+
+// resolveWarpV6：注册时入口地址族。显式指定优先；没指定按机器自动
+// （纯 IPv6 的机器走 IPv6 入口，其余走 IPv4 入口）。
+func resolveWarpV6(st *State, override *bool) bool {
+	if override != nil {
+		return *override
+	}
+	return st.ipv6Only()
+}
+
+func addWarp(st *State, license string, v6override *bool) bool {
 	info("注册 WARP 免费账号")
-	o, err := warpRegister(st.ipv6Only())
+	o, err := warpRegister(resolveWarpV6(st, v6override))
 	if err != nil {
 		warn("注册失败：%v", err)
 		info("也可以在别处生成 WARP 账号，用「添加出站」导入 wireguard:// 链接或者 WireGuard 配置文件")
 		return false
+	}
+	if v6override != nil {
+		// 显式指定的入口地址族记下来，以后换入口、重启都按它走；
+		// 没指定时留空，沿用按机器自动的旧规则。
+		o.Warp.EndpointV6 = v6override
 	}
 	ok("注册好了")
 	setWGPort(st, o)
@@ -412,10 +454,24 @@ func warpCheck(st *State, o *Outbound) {
 	}
 }
 
+// askWarpFamily：菜单里添加/重注册 WARP 时让用户选入口地址族。
+// 返回 nil 表示按机器自动。
+func askWarpFamily() *bool {
+	switch choose([]string{"自动（按机器：纯 IPv6 走 IPv6 入口，其余走 IPv4 入口）", "强制 IPv6 入口", "强制 IPv4 入口"}, 1) {
+	case 1:
+		v := true
+		return &v
+	case 2:
+		v := false
+		return &v
+	}
+	return nil
+}
+
 func warpMenu(st *State) {
 	o := warpOut(st)
 	if o == nil {
-		if addWarp(st, "") {
+		if addWarp(st, "", askWarpFamily()) {
 			info("下一步：添加分流规则，选 %s。不知道选什么就选第 1 个 AI", warpOut(st).Name)
 		}
 		return
@@ -446,7 +502,7 @@ func warpMenu(st *State) {
 			warpCheck(st, o)
 		}
 	case 3:
-		fresh, err := warpRegister(st.ipv6Only())
+		fresh, err := warpRegister(resolveWarpV6(st, askWarpFamily()))
 		if err != nil {
 			warn("注册失败：%v", err)
 			return
@@ -622,17 +678,34 @@ func nonEmpty(a []string) []string {
 
 func warpCmd(st *State, args []string) {
 	args = nonEmpty(args)
+	lic, v6, err := parseWarpAddArgs(args)
+	if err != nil {
+		die("%v", err)
+	}
 	o := warpOut(st)
 	if o == nil {
-		lic := ""
-		if len(args) > 0 {
-			lic = args[0]
-		}
-		addWarp(st, lic)
+		addWarp(st, lic, v6)
 		return
 	}
-	if len(args) > 0 {
-		if err := warpBind(o, args[0]); err != nil {
+	if v6 != nil {
+		// 已有 WARP 时 --ipv6/--ipv4 直接切入口，跟 dun warp6 一个效果。
+		if lic != "" {
+			die("已有 WARP：--ipv6/--ipv4 切入口和绑定授权码不能一次做，先跑 dun warp6 切入口")
+		}
+		oldV6, oldServer := o.Warp.EndpointV6, o.Server
+		o.Warp.EndpointV6 = v6
+		if !warpPick(st, o) {
+			o.Warp.EndpointV6 = oldV6
+			setWarpPeer(o, oldServer)
+			die("新入口都握手失败，已恢复原来的设置，没保存")
+		}
+		if commit(st) {
+			ok("WARP 入口已切，当前入口 %s", o.Server)
+		}
+		return
+	}
+	if lic != "" {
+		if err := warpBind(o, lic); err != nil {
 			die("绑定失败：%v", err)
 		}
 		st.save()

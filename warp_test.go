@@ -52,6 +52,62 @@ func TestWarpWantV6(t *testing.T) {
 	}
 }
 
+func TestParseWarpAddArgs(t *testing.T) {
+	on, off := true, false
+	cases := []struct {
+		name    string
+		args    []string
+		lic     string
+		v6      *bool
+		wantErr bool
+	}{
+		{"空参数", nil, "", nil, false},
+		{"只有授权码", []string{"xxxxxxxx-xxxxxxxx-xxxxxxxx"}, "xxxxxxxx-xxxxxxxx-xxxxxxxx", nil, false},
+		{"--ipv6", []string{"--ipv6"}, "", &on, false},
+		{"--ipv4", []string{"--ipv4"}, "", &off, false},
+		{"不带横线也认", []string{"ipv6"}, "", &on, false},
+		{"选项在授权码后", []string{"xxxxxxxx-xxxxxxxx-xxxxxxxx", "--ipv6"}, "xxxxxxxx-xxxxxxxx-xxxxxxxx", &on, false},
+		{"两个地址族冲突", []string{"--ipv6", "--ipv4"}, "", nil, true},
+		{"两个授权码", []string{"aaa", "bbb"}, "", nil, true},
+	}
+	for _, c := range cases {
+		lic, v6, err := parseWarpAddArgs(c.args)
+		if c.wantErr {
+			if err == nil {
+				t.Errorf("%s: want error, got nil", c.name)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: unexpected error %v", c.name, err)
+			continue
+		}
+		if lic != c.lic {
+			t.Errorf("%s: license = %q, want %q", c.name, lic, c.lic)
+		}
+		if (v6 == nil) != (c.v6 == nil) || (v6 != nil && *v6 != *c.v6) {
+			t.Errorf("%s: v6 = %v, want %v", c.name, v6, c.v6)
+		}
+	}
+}
+
+// resolveWarpV6：显式指定优先，没指定按机器自动（与 ipv6Only 一致）。
+func TestResolveWarpV6(t *testing.T) {
+	on, off := true, false
+	if got := resolveWarpV6(&State{IP6: "2001:db8::1"}, &off); got {
+		t.Errorf("explicit off on pure-IPv6 machine = true")
+	}
+	if got := resolveWarpV6(&State{IP4: "1.2.3.4"}, &on); !got {
+		t.Errorf("explicit on on dual-stack machine = false")
+	}
+	if got := resolveWarpV6(&State{IP6: "2001:db8::1"}, nil); !got {
+		t.Errorf("auto on pure-IPv6 machine = false")
+	}
+	if got := resolveWarpV6(&State{IP4: "1.2.3.4"}, nil); got {
+		t.Errorf("auto on dual-stack machine = true")
+	}
+}
+
 // ipv6Only 与 warpWantV6 的默认规则一致：只有纯 IPv6 机器才走 v6。
 func TestIPv6Only(t *testing.T) {
 	cases := []struct {

@@ -33,7 +33,7 @@ func usage() {
   dun uninstall                全部卸载
 
 出站分流（服务端）：
-  dun warp [WARP+授权码]       添加 WARP 出站，已有就测一下
+  dun warp [--ipv6|--ipv4] [WARP+授权码]  添加 WARP 出站，已有就测一下；--ipv6/--ipv4 指定入口地址族
   dun warp6 <on|off|auto>      WARP 隧道入口地址族：强制 IPv6 / 强制 IPv4 / 按机器自动
   dun out add <链接> [名字]    导入出站：vless/vmess/trojan/ss/hy2/tuic/anytls/wireguard/socks5/http 链接，
                                IP:端口:用户:密码，sing-box JSON，WireGuard 配置文件路径
