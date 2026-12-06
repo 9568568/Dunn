@@ -161,3 +161,15 @@ func TestHy2Hint(t *testing.T) {
 		t.Errorf("default hint = %q", got)
 	}
 }
+
+// 新装 Hy2 默认 salamander：newHy2 必须显式写上 ObfsType，不能依赖空值
+// 回落（空值仍按 gecko，见 TestHy2ObfsTypeDefault，保旧机器不被悄悄切换）。
+func TestNewHy2DefaultsSalamander(t *testing.T) {
+	h := newHy2(28000, 28000)
+	if h.ObfsType != "salamander" {
+		t.Errorf("newHy2 ObfsType = %q, want salamander", h.ObfsType)
+	}
+	if got := h.obfsType(); got != "salamander" {
+		t.Errorf("newHy2 obfsType = %q, want salamander", got)
+	}
+}

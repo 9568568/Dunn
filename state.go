@@ -67,7 +67,7 @@ type AnyTLS struct {
 	Padding  []string `json:"padding,omitempty"` // 每台机器随机生成的填充方案
 }
 
-// Hy2 混淆方式：gecko（默认）或 salamander。包长、端口段、跳跃间隔每台机器随机
+// Hy2 混淆方式：salamander（新装默认）或 gecko；ObfsType 为空按 gecko，兼容旧 state。包长、端口段、跳跃间隔每台机器随机
 type Hy2 struct {
 	Port     int    `json:"port"` // UDP
 	PubPort  int    `json:"pub_port"`

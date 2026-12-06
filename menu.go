@@ -203,6 +203,7 @@ func resetSecret(st *State) {
 		st.WS.UUID, st.WS.Path = newUUID(), "/"+randLabel(10)
 	case "hy2":
 		fresh := newHy2(st.Hy2.Port, st.Hy2.PubPort)
+		fresh.ObfsType = st.Hy2.ObfsType // 重置凭据不换混淆方式，空值仍按旧默认 gecko
 		fresh.HopStart, fresh.HopEnd = st.Hy2.HopStart, st.Hy2.HopEnd
 		st.Hy2 = fresh
 	}

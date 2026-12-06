@@ -482,7 +482,7 @@ func randUDPPort() int {
 // 密码、混淆包长、跳跃间隔全部随机，每台机器不一样
 func newHy2(port, pub int) *Hy2 {
 	r := func(a, b int) int { return a + mrand.IntN(b-a+1) }
-	h := &Hy2{Port: port, PubPort: pub, Password: randLabel(32), Obfs: randLabel(24), HopSec: r(12, 40)}
+	h := &Hy2{Port: port, PubPort: pub, Password: randLabel(32), Obfs: randLabel(24), ObfsType: "salamander", HopSec: r(12, 40)}
 	h.MaxPkt = r(1000, 1250)
 	h.MinPkt = r(300, h.MaxPkt-250)
 	h.CMaxPkt = r(1000, 1250)
@@ -567,7 +567,7 @@ func installHy2(st *State) {
 		return
 	}
 	hr()
-	info("安装 Hysteria2：gecko 混淆 + 端口跳跃，参数每台机器随机")
+	info("安装 Hysteria2：salamander 混淆 + 端口跳跃，参数每台机器随机")
 	port := askUDPPort(st, randUDPPort())
 	pub := askPubPort(st, port)
 	h := newHy2(port, pub)

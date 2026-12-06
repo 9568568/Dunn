@@ -19,7 +19,7 @@ func usage() {
   dun                          打开管理菜单
   dun install <reality|anytls|ws|all|hy2>
   dun remove  <reality|anytls|ws|hy2>
-  dun hy2-obfs <gecko|salamander>  切换 Hy2 混淆方式（默认 gecko，v2rayNG 用 salamander）
+  dun hy2-obfs <gecko|salamander>  切换 Hy2 混淆方式（默认 salamander）
   dun links                    查看订阅和链接
   dun mihomo                   输出 mihomo / Clash 配置
   dun cfip                     立即刷新优选 IP
