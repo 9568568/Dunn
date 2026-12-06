@@ -143,6 +143,14 @@ func TestNodeBase(t *testing.T) {
 }
 
 func TestBuildNodesSniPrefix(t *testing.T) {
+	// 本测试只验 SNI 前缀，不依赖真实 DNS：把解析钉死为 IPv4，
+	// 否则在能解析到 AAAA 的环境里节点名会带上 -V6 后缀。
+	clearV6Cache()
+	oldLookup := lookupIPAddr
+	defer func() { lookupIPAddr = oldLookup }()
+	lookupIPAddr = func(_ context.Context, _ string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("1.2.3.4")}}, nil
+	}
 	st := &State{
 		IP4:   "1.2.3.4",
 		TLS:   &TLSHost{Host: "acck.sf4st.elon.eu.org"},
