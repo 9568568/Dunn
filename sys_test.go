@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -114,5 +115,63 @@ func TestLinkRealityIPv6Only(t *testing.T) {
 	}
 	if !strings.Contains(link, "sni=node.example.org") || strings.Contains(link, "104.28.") {
 		t.Errorf("Reality link SNI/address wrong: %q", link)
+	}
+}
+
+// 18519 真实布局：warp-go 全局出口，网卡上仍有服务商分配的公网 IPv6。
+// 回落必须跳过 WARP 接口地址（私有 v4、CF 网段 v6）、回环、链路本地与
+// 私有地址，只取 eth0 上的 2a02:180:6:1::348c；IPv4 则一个可用地址都没有。
+func TestIfacePublicIP(t *testing.T) {
+	stub := func(addrs []ifaceAddr) {
+		old := listIfaceAddrs
+		t.Cleanup(func() { listIfaceAddrs = old })
+		listIfaceAddrs = func() ([]ifaceAddr, error) { return addrs, nil }
+	}
+	mk := func(name, ip string) ifaceAddr {
+		return ifaceAddr{name, net.ParseIP(ip)}
+	}
+
+	stub([]ifaceAddr{
+		mk("lo", "127.0.0.1"), mk("lo", "::1"),
+		mk("WARP", "172.16.0.2"), mk("WARP", "2606:4700:110:8fc0:cf67:aea2:6de3:210a"),
+		mk("eth0", "2a02:180:6:1::348c"), mk("eth0", "fe80::284:edff:feea:20e3"),
+		mk("eth0", "192.168.1.5"),
+	})
+	if got := ifacePublicIP(true); got != "2a02:180:6:1::348c" {
+		t.Errorf("18519 布局取 IPv6 = %q, want 2a02:180:6:1::348c", got)
+	}
+	if got := ifacePublicIP(false); got != "" {
+		t.Errorf("18519 布局取 IPv4 = %q, want 空", got)
+	}
+
+	// 正常双栈机器：两个族各取各的
+	stub([]ifaceAddr{
+		mk("eth0", "150.230.42.75"), mk("eth0", "2001:db8::1"),
+	})
+	if got := ifacePublicIP(false); got != "150.230.42.75" {
+		t.Errorf("双栈取 IPv4 = %q, want 150.230.42.75", got)
+	}
+	if got := ifacePublicIP(true); got != "2001:db8::1" {
+		t.Errorf("双栈取 IPv6 = %q, want 2001:db8::1", got)
+	}
+
+	// 只有隧道与私有地址：两个族都取不到（104.16.1.1 落在 cfNets 里）
+	stub([]ifaceAddr{
+		mk("WARP", "172.16.0.2"), mk("eth0", "10.0.0.5"),
+		mk("eth0", "104.16.1.1"), mk("eth0", "2606:4700:110::1"),
+	})
+	if got := ifacePublicIP(false); got != "" {
+		t.Errorf("仅隧道/私有取 IPv4 = %q, want 空", got)
+	}
+	if got := ifacePublicIP(true); got != "" {
+		t.Errorf("仅隧道/私有取 IPv6 = %q, want 空", got)
+	}
+
+	// 网卡上有 CF 网段地址时跳过它，取后面的真实地址
+	stub([]ifaceAddr{
+		mk("eth0", "104.28.1.1"), mk("eth0", "2001:db8::2"),
+	})
+	if got := ifacePublicIP(true); got != "2001:db8::2" {
+		t.Errorf("CF 地址在前取 IPv6 = %q, want 2001:db8::2", got)
 	}
 }

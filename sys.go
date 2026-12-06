@@ -474,6 +474,73 @@ func traceIP(network, u string) (string, bool) {
 	return ip, tunnelExit(ip, warp)
 }
 
+// ── 本机网卡回落 ──────────────────────────────────────
+// 出口检测全是隧道（或根本不通）时，trace 拿不到可用 IP；但机器自己的
+// 公网地址可能就在网卡上（18519：warp-go 全局出口，网卡上仍有服务商
+// 分配的 2a02:180:6:1::348c）。回落只认网卡上的全局单播地址：跳过回环、
+// 链路本地、私有地址、Cloudflare 网段与隧道接口。listIfaceAddrs 可注入，
+// 供测试钉死网卡列表。
+type ifaceAddr struct {
+	name string
+	ip   net.IP
+}
+
+var listIfaceAddrs = func() ([]ifaceAddr, error) {
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return nil, err
+	}
+	var out []ifaceAddr
+	for _, iface := range ifs {
+		if iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			ip, _, err := net.ParseCIDR(a.String())
+			if err != nil {
+				continue
+			}
+			out = append(out, ifaceAddr{iface.Name, ip})
+		}
+	}
+	return out, nil
+}
+
+func isTunnelIface(name string) bool {
+	n := strings.ToLower(name)
+	return n == "warp" || strings.HasPrefix(n, "warp") ||
+		strings.HasPrefix(n, "wg") || strings.HasPrefix(n, "tun") ||
+		strings.HasPrefix(n, "tap") || strings.HasPrefix(n, "tailscale")
+}
+
+// ifacePublicIP 从本机网卡取一个可当服务器 IP 的全局地址：v6 为 true
+// 取 IPv6，否则取 IPv4。找不到返回 ""。
+func ifacePublicIP(v6 bool) string {
+	addrs, err := listIfaceAddrs()
+	if err != nil {
+		return ""
+	}
+	for _, a := range addrs {
+		ip := a.ip
+		if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() ||
+			ip.IsMulticast() || ip.IsUnspecified() || ip.IsPrivate() {
+			continue
+		}
+		if isTunnelIface(a.name) || isCFIP(ip.String()) {
+			continue
+		}
+		if (ip.To4() == nil) != v6 {
+			continue
+		}
+		return ip.String()
+	}
+	return ""
+}
+
 func detectIP(st *State) {
 	oldIP4 := st.IP4
 	if ip, tun := traceIP("tcp4", "https://1.1.1.1/cdn-cgi/trace"); tun {
@@ -485,6 +552,20 @@ func detectIP(st *State) {
 		warn("IPv6 出口走了隧道（%s），不是服务器 IP，已忽略", ip)
 	} else {
 		st.IP6 = ip
+	}
+	// 出口全是隧道（或不通）时，trace 一条可用 IP 都留不下；回落到本机
+	// 网卡上的全局地址，免得 WARP 全局出口的机器永远装不上。
+	if st.IP4 == "" {
+		if ip := ifacePublicIP(false); ip != "" {
+			info("IPv4 出口不可用，改用本机网卡地址 %s", ip)
+			st.IP4 = ip
+		}
+	}
+	if st.IP6 == "" {
+		if ip := ifacePublicIP(true); ip != "" {
+			info("IPv6 出口不可用，改用本机网卡地址 %s", ip)
+			st.IP6 = ip
+		}
 	}
 	if st.IP4 == "" && st.IP6 == "" {
 		die("拿不到公网 IP，检查网络")
