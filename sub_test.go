@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"testing"
@@ -186,5 +188,130 @@ func TestBuildNodesSniPrefix(t *testing.T) {
 	clash := subClash(st)
 	if !strings.Contains(clash, base+"-Hy2") {
 		t.Errorf("clash 订阅里没有带前缀的 Hy2 节点名")
+	}
+}
+
+func clearV6Cache() {
+	v6HostCache.Lock()
+	v6HostCache.m = map[string]v6CacheEntry{}
+	v6HostCache.Unlock()
+}
+
+func TestIsV6HostLiteral(t *testing.T) {
+	cases := []struct {
+		host string
+		want bool
+	}{
+		{"1.2.3.4", false},
+		{"141.11.140.94", false},
+		{"2602:f93b:131:c001::1043", true},
+		{"[2602:f93b:131:c001::1043]", true},
+		{"::1", true},
+		{"not an ip", false},
+		{"", false},
+	}
+	for _, c := range cases {
+		if got := isV6Host(c.host); got != c.want {
+			t.Errorf("isV6Host(%q) = %v, want %v", c.host, got, c.want)
+		}
+	}
+}
+
+func TestIsV6HostDomain(t *testing.T) {
+	clearV6Cache()
+	old := lookupIPAddr
+	defer func() { lookupIPAddr = old }()
+	lookupIPAddr = func(_ context.Context, host string) ([]net.IPAddr, error) {
+		switch host {
+		case "v6only.test":
+			return []net.IPAddr{{IP: net.ParseIP("2606:4700::1")}}, nil
+		case "dual.test":
+			return []net.IPAddr{{IP: net.ParseIP("2606:4700::1")}, {IP: net.ParseIP("1.2.3.4")}}, nil
+		case "v4only.test":
+			return []net.IPAddr{{IP: net.ParseIP("1.2.3.4")}}, nil
+		case "fail.test":
+			return nil, fmt.Errorf("no such host")
+		}
+		t.Errorf("意外解析主机 %q", host)
+		return nil, fmt.Errorf("unexpected host")
+	}
+	cases := []struct {
+		host string
+		want bool
+	}{
+		{"v6only.test", true},
+		{"dual.test", false},
+		{"v4only.test", false},
+		{"fail.test", false},
+	}
+	for _, c := range cases {
+		if got := isV6Host(c.host); got != c.want {
+			t.Errorf("isV6Host(%q) = %v, want %v", c.host, got, c.want)
+		}
+	}
+	// 第二次走缓存，不应再调解析
+	lookupIPAddr = func(_ context.Context, _ string) ([]net.IPAddr, error) {
+		t.Errorf("缓存未命中，重复解析")
+		return nil, fmt.Errorf("must not resolve")
+	}
+	if !isV6Host("v6only.test") {
+		t.Errorf("缓存里的 v6only.test 应仍为 IPv6")
+	}
+}
+
+func TestBuildNodesV6Suffix(t *testing.T) {
+	clearV6Cache()
+	old := lookupIPAddr
+	defer func() { lookupIPAddr = old }()
+	lookupIPAddr = func(_ context.Context, host string) ([]net.IPAddr, error) {
+		switch host {
+		case "v6only.test":
+			return []net.IPAddr{{IP: net.ParseIP("2606:4700::1")}}, nil
+		case "dual.test":
+			return []net.IPAddr{{IP: net.ParseIP("2606:4700::1")}, {IP: net.ParseIP("1.2.3.4")}}, nil
+		}
+		return nil, fmt.Errorf("unexpected host %q", host)
+	}
+	st := &State{
+		IP6:   "2602:f93b:131:c001::1043",
+		TLS:   &TLSHost{Host: "v6only.test"},
+		Token: "testtoken",
+		Reality: &Reality{
+			PubPort: 443, UUID: "11111111-1111-1111-1111-111111111111",
+			PublicKey: "pubkey", ShortID: "abcd",
+		},
+		Hy2: &Hy2{
+			PubPort: 28467, Password: "hy2pass", Obfs: "obfspass", ObfsType: "salamander",
+		},
+		WS:   &WS{Host: "dual.test", UUID: "22222222-2222-2222-2222-222222222222", Path: "/ws", PubPort: 443},
+		CFIP: CFIPOpt{NoWetest: true, NoDomains: true},
+	}
+	base := nodeBase(st)
+	ns := buildNodes(st)
+	want := map[string]bool{
+		base + "-Reality-V6": true,
+		base + "-Hy2-V6":     true,
+		base + "-CF-WS":      true,
+	}
+	if len(ns) != len(want) {
+		t.Fatalf("buildNodes 返回 %d 个节点，想要 %d 个：%v", len(ns), len(want), ns)
+	}
+	for _, n := range ns {
+		if !want[n.name] {
+			t.Errorf("节点名 %q 不在预期集合 %v 里", n.name, want)
+		}
+		if !strings.Contains(n.link, "#"+frag(n.name)) {
+			t.Errorf("节点 %q 的链接里没有同名 fragment", n.name)
+		}
+	}
+	raw, err := base64.StdEncoding.DecodeString(subV2ray(st))
+	if err != nil {
+		t.Fatalf("v2ray 订阅解码失败: %v", err)
+	}
+	if !strings.Contains(string(raw), "#"+frag(base+"-Hy2-V6")) {
+		t.Errorf("v2ray 订阅里没有带 -V6 的 Hy2 节点名")
+	}
+	if clash := subClash(st); !strings.Contains(clash, base+"-Hy2-V6") {
+		t.Errorf("clash 订阅里没有带 -V6 的 Hy2 节点名")
 	}
 }

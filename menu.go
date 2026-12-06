@@ -62,23 +62,23 @@ func showLinks(st *State) {
 	}
 	base := nodeBase(st)
 	if st.Reality != nil {
-		l := linkReality(st, base+"-Reality")
+		l := linkReality(st, base+"-Reality"+v6Suffix(strings.Trim(st.srvAddr(), "[]")))
 		b.WriteString("【Reality 偷自己】直连，速度最好\n" + l + "\n\n")
 		qrs = append(qrs, l)
 	}
 	if st.AnyTLS != nil {
-		l := linkAnyTLS(st, base+"-AnyTLS")
+		l := linkAnyTLS(st, base+"-AnyTLS"+v6Suffix(st.TLS.Host))
 		b.WriteString("【AnyTLS】直连，客户端要支持 AnyTLS\n" + l + "\n\n")
 		qrs = append(qrs, l)
 	}
 	if st.WS != nil {
-		l := linkWS(st, CFAddr{Addr: st.WS.Host, Port: 443, Name: base + "-CF-WS"})
+		l := linkWS(st, CFAddr{Addr: st.WS.Host, Port: 443, Name: base + "-CF-WS" + v6Suffix(st.WS.Host)})
 		b.WriteString("【CF WS】走 Cloudflare，IP 被墙也能用\n" + l + "\n")
 		b.WriteString(fmt.Sprintf("订阅里另外带了 %d 个优选地址的 CF WS 节点\n\n", len(cfAddrs(st))))
 		qrs = append(qrs, l)
 	}
 	if st.Hy2 != nil {
-		l := linkHy2(st, base+"-Hy2")
+		l := linkHy2(st, base+"-Hy2"+v6Suffix(st.TLS.Host))
 		if st.Hy2.HopStart > 0 {
 			b.WriteString(fmt.Sprintf("【Hysteria2】UDP，%s 混淆 + 端口跳跃，线路差的机器用\n", st.Hy2.obfsType()) + l + "\n")
 			b.WriteString(fmt.Sprintf("端口跳跃 %d-%d，订阅里已经带上\n", st.Hy2.HopStart, st.Hy2.HopEnd))

@@ -271,6 +271,104 @@ func withPrefix(base, prefix string) string {
 }
 
 // nodeBase 订阅与链接里用的节点名前缀：SNI 前缀 + 主机名。
+// bareHost 去掉主机名两端的空白和 IPv6 方括号。
+func bareHost(host string) string {
+	h := strings.TrimSpace(host)
+	h = strings.TrimPrefix(h, "[")
+	h = strings.TrimSuffix(h, "]")
+	return h
+}
+
+// ── IPv6 后缀 ──
+// 节点地址是纯 IPv6 时，别名末尾加 -V6。地址是字面 IP 直接判断；
+// 是域名则解析后看是否只解析到 IPv6（还解析到 IPv4 就不算）。解析结果缓存
+// 10 分钟，单次超时 2 秒，解析失败按非 IPv6 处理，订阅生成不会被 DNS 拖死。
+var lookupIPAddr = func(ctx context.Context, host string) ([]net.IPAddr, error) {
+	return net.DefaultResolver.LookupIPAddr(ctx, host)
+}
+
+type v6CacheEntry struct {
+	v6      bool
+	expires time.Time
+}
+
+var v6HostCache = struct {
+	sync.Mutex
+	m map[string]v6CacheEntry
+}{m: map[string]v6CacheEntry{}}
+
+const v6CacheTTL = 10 * time.Minute
+
+func isV6Host(host string) bool {
+	h := bareHost(host)
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.To4() == nil
+	}
+	if h == "" {
+		return false
+	}
+	if strings.Contains(h, ":") {
+		if hh, _, err := net.SplitHostPort(h); err == nil {
+			h = hh
+			if ip := net.ParseIP(h); ip != nil {
+				return ip.To4() == nil
+			}
+		}
+	}
+	v6HostCache.Lock()
+	if e, ok := v6HostCache.m[h]; ok && time.Now().Before(e.expires) {
+		v6HostCache.Unlock()
+		return e.v6
+	}
+	v6HostCache.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	addrs, err := lookupIPAddr(ctx, h)
+	v6only := false
+	if err == nil && len(addrs) > 0 {
+		has4, has6 := false, false
+		for _, a := range addrs {
+			if a.IP.To4() != nil {
+				has4 = true
+			} else {
+				has6 = true
+			}
+		}
+		v6only = has6 && !has4
+	}
+	v6HostCache.Lock()
+	v6HostCache.m[h] = v6CacheEntry{v6: v6only, expires: time.Now().Add(v6CacheTTL)}
+	v6HostCache.Unlock()
+	return v6only
+}
+
+// v6Suffix 是纯 IPv6 节点地址对应的别名后缀，否则为空串。
+func v6Suffix(host string) string {
+	if isV6Host(host) {
+		return "-V6"
+	}
+	return ""
+}
+
+// warmV6Hosts 并发预热一批主机名的解析结果，免得订阅生成时串行等 DNS。
+func warmV6Hosts(hosts []string) {
+	seen := map[string]bool{}
+	var wg sync.WaitGroup
+	for _, h := range hosts {
+		h = bareHost(h)
+		if h == "" || seen[h] || net.ParseIP(h) != nil {
+			continue
+		}
+		seen[h] = true
+		wg.Add(1)
+		go func(host string) {
+			defer wg.Done()
+			isV6Host(host)
+		}(h)
+	}
+	wg.Wait()
+}
+
 func nodeBase(st *State) string {
 	prefix := ""
 	if st != nil && st.TLS != nil {
@@ -326,8 +424,16 @@ func q(s string) string { return strconv.Quote(s) }
 func buildNodes(st *State) []node {
 	var ns []node
 	base := nodeBase(st)
+	hosts := []string{strings.Trim(st.srvAddr(), "[]")}
+	if st.TLS != nil {
+		hosts = append(hosts, st.TLS.Host)
+	}
+	if st.WS != nil {
+		hosts = append(hosts, st.WS.Host)
+	}
+	warmV6Hosts(hosts)
 	if st.Reality != nil {
-		n := base + "-Reality"
+		n := base + "-Reality" + v6Suffix(strings.Trim(st.srvAddr(), "[]"))
 		r := st.Reality
 		ns = append(ns, node{n, linkReality(st, n), fmt.Sprintf(`  - name: %s
     type: vless
@@ -346,7 +452,7 @@ func buildNodes(st *State) []node {
 `, q(n), strings.Trim(st.srvAddr(), "[]"), r.PubPort, r.UUID, st.TLS.Host, r.PublicKey, q(r.ShortID))})
 	}
 	if st.AnyTLS != nil {
-		n := base + "-AnyTLS"
+		n := base + "-AnyTLS" + v6Suffix(st.TLS.Host)
 		a := st.AnyTLS
 		ns = append(ns, node{n, linkAnyTLS(st, n), fmt.Sprintf(`  - name: %s
     type: anytls
@@ -359,7 +465,7 @@ func buildNodes(st *State) []node {
 `, q(n), st.TLS.Host, a.PubPort, q(a.Password), st.TLS.Host)})
 	}
 	if h := st.Hy2; h != nil {
-		n := base + "-Hy2"
+		n := base + "-Hy2" + v6Suffix(st.TLS.Host)
 		extra := ""
 		if h.HopStart > 0 {
 			extra += fmt.Sprintf("    ports: %d-%d\n    hop-interval: %d\n", h.HopStart, h.HopEnd, h.HopSec)
@@ -389,9 +495,17 @@ func buildNodes(st *State) []node {
 			cfList[i].Name = withPrefix(cfList[i].Name, prefix)
 		}
 		addrs := append([]CFAddr{{Addr: w.Host, Port: 443, Name: base + "-CF-WS"}}, cfList...)
+		{
+			warmHosts := make([]string, 0, len(addrs))
+			for _, a := range addrs {
+				warmHosts = append(warmHosts, a.Addr)
+			}
+			warmV6Hosts(warmHosts)
+		}
 		seen := map[string]int{}
 		for _, a := range addrs {
 			a.Name = strings.NewReplacer(`"`, "", `\`, "").Replace(a.Name)
+			a.Name += v6Suffix(a.Addr)
 			seen[a.Name]++
 			if c := seen[a.Name]; c > 1 {
 				a.Name = fmt.Sprintf("%s-%d", a.Name, c)
