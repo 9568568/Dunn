@@ -89,6 +89,11 @@ func firstSetup() *State {
 	ensureCA()
 	installSelf()
 	st := loadState()
+	if !exists(statePath) {
+		// 首次安装：IPv6 优选默认开。状态文件已存在的一律不动，免得
+		// 升级后把老机器的优选设置悄悄改了，要开走菜单里的开关。
+		st.CFIP = defaultCFIP()
+	}
 	if !exists(sbBin) {
 		sbInstall("")
 	}

@@ -323,3 +323,16 @@ func TestBuildNodesV6Suffix(t *testing.T) {
 		t.Errorf("clash 订阅里没有带 -V6 的 Hy2 节点名")
 	}
 }
+
+// 首次安装的优选默认：IPv6 优选开，wetest 与内置域名也开；
+// 零值 CFIPOpt（旧状态读盘）保持不要 IPv6，老机器的设置不动。
+func TestDefaultCFIP(t *testing.T) {
+	d := defaultCFIP()
+	if !d.V6 || d.NoWetest || d.NoDomains {
+		t.Errorf("defaultCFIP = %+v, want {V6:true}", d)
+	}
+	var zero CFIPOpt
+	if zero.V6 {
+		t.Errorf("零值 CFIPOpt 的 V6 必须为 false，保旧状态")
+	}
+}

@@ -120,12 +120,16 @@ type Disguise struct {
 	Seed uint64 `json:"seed,omitempty"` // 伪装登录页的随机种子
 }
 
-// 零值就是默认：开 wetest、开内置域名、不要 IPv6
+// 零值是旧默认：开 wetest、开内置域名、不要 IPv6。首次安装走
+// defaultCFIP，IPv6 优选默认开；已有状态读盘，不悄悄改老机器的设置。
 type CFIPOpt struct {
 	NoWetest  bool `json:"no_wetest,omitempty"`
 	NoDomains bool `json:"no_domains,omitempty"`
 	V6        bool `json:"v6,omitempty"`
 }
+
+// defaultCFIP 是首次安装的优选默认：wetest 与内置域名开、IPv6 优选开。
+func defaultCFIP() CFIPOpt { return CFIPOpt{V6: true} }
 
 // 出站：WARP 或者导入的链接。Config 是 sing-box 的出站配置，WireGuard 放在 endpoints，都不带 tag
 type Outbound struct {
