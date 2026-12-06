@@ -60,7 +60,7 @@ func showLinks(st *State) {
 		b.WriteString("【订阅】Clash Verge / FlClash / mihomo\n" + base + "/clash\n\n")
 		qrs = append(qrs, base+"/sub")
 	}
-	base := nodeName()
+	base := nodeBase(st)
 	if st.Reality != nil {
 		l := linkReality(st, base+"-Reality")
 		b.WriteString("【Reality 偷自己】直连，速度最好\n" + l + "\n\n")

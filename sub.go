@@ -249,6 +249,36 @@ func nodeName() string {
 	return h
 }
 
+// sniPrefix 取 SNI 域名第一个点号前的部分，作为节点别名前缀；
+// 域名为空或取不到时返回 ""，调用方保持原别名不变。
+func sniPrefix(host string) string {
+	h := strings.TrimSpace(host)
+	if i := strings.Index(h, ":"); i >= 0 {
+		h = h[:i]
+	}
+	if i := strings.Index(h, "."); i >= 0 {
+		h = h[:i]
+	}
+	return h
+}
+
+// withPrefix 给别名前加 SNI 前缀；前缀为空、或别名本身就是该前缀时不重复加。
+func withPrefix(base, prefix string) string {
+	if prefix == "" || strings.EqualFold(base, prefix) {
+		return base
+	}
+	return prefix + "-" + base
+}
+
+// nodeBase 订阅与链接里用的节点名前缀：SNI 前缀 + 主机名。
+func nodeBase(st *State) string {
+	prefix := ""
+	if st != nil && st.TLS != nil {
+		prefix = sniPrefix(st.TLS.Host)
+	}
+	return withPrefix(nodeName(), prefix)
+}
+
 func hostPort(a string, p int) string {
 	if strings.Contains(a, ":") && !strings.HasPrefix(a, "[") {
 		a = "[" + a + "]"
@@ -295,7 +325,7 @@ func q(s string) string { return strconv.Quote(s) }
 
 func buildNodes(st *State) []node {
 	var ns []node
-	base := nodeName()
+	base := nodeBase(st)
 	if st.Reality != nil {
 		n := base + "-Reality"
 		r := st.Reality
@@ -350,7 +380,15 @@ func buildNodes(st *State) []node {
 	}
 	if st.WS != nil {
 		w := st.WS
-		addrs := append([]CFAddr{{Addr: w.Host, Port: 443, Name: base + "-CF-WS"}}, cfAddrs(st)...)
+		prefix := ""
+		if st.TLS != nil {
+			prefix = sniPrefix(st.TLS.Host)
+		}
+		cfList := cfAddrs(st)
+		for i := range cfList {
+			cfList[i].Name = withPrefix(cfList[i].Name, prefix)
+		}
+		addrs := append([]CFAddr{{Addr: w.Host, Port: 443, Name: base + "-CF-WS"}}, cfList...)
 		seen := map[string]int{}
 		for _, a := range addrs {
 			a.Name = strings.NewReplacer(`"`, "", `\`, "").Replace(a.Name)

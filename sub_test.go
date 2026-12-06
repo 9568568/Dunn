@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"fmt"
 	"strconv"
 	"strings"
@@ -88,5 +89,102 @@ func TestBuildLogin(t *testing.T) {
 	}
 	if string(buildLogin(7).html) != string(buildLogin(7).html) {
 		t.Fatal("同一个种子结果不稳定")
+	}
+}
+
+func TestSniPrefix(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"acck.sf4st.elon.eu.org", "acck"},
+		{"acck26.elon.eu.org", "acck26"},
+		{"example.com", "example"},
+		{"localhost", "localhost"},
+		{"", ""},
+		{"  mic.sskk.eu.org  ", "mic"},
+		{"node.example.com:443", "node"},
+	}
+	for _, c := range cases {
+		if got := sniPrefix(c.in); got != c.want {
+			t.Errorf("sniPrefix(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestWithPrefix(t *testing.T) {
+	cases := []struct{ base, prefix, want string }{
+		{"HKL", "acck", "acck-HKL"},
+		{"HKL", "", "HKL"},
+		{"acck", "acck", "acck"},
+		{"ACCK", "acck", "ACCK"},
+		{"优选-example.com", "acck", "acck-优选-example.com"},
+	}
+	for _, c := range cases {
+		if got := withPrefix(c.base, c.prefix); got != c.want {
+			t.Errorf("withPrefix(%q, %q) = %q, want %q", c.base, c.prefix, got, c.want)
+		}
+	}
+}
+
+func TestNodeBase(t *testing.T) {
+	if got := nodeBase(nil); got != nodeName() {
+		t.Errorf("nodeBase(nil) = %q, want %q", got, nodeName())
+	}
+	if got := nodeBase(&State{}); got != nodeName() {
+		t.Errorf("nodeBase(无 TLS) = %q, want %q", got, nodeName())
+	}
+	if got := nodeBase(&State{TLS: &TLSHost{Host: ""}}); got != nodeName() {
+		t.Errorf("nodeBase(空域名) = %q, want %q", got, nodeName())
+	}
+	want := withPrefix(nodeName(), "acck")
+	if got := nodeBase(&State{TLS: &TLSHost{Host: "acck.sf4st.elon.eu.org"}}); got != want {
+		t.Errorf("nodeBase = %q, want %q", got, want)
+	}
+}
+
+func TestBuildNodesSniPrefix(t *testing.T) {
+	st := &State{
+		IP4:   "1.2.3.4",
+		TLS:   &TLSHost{Host: "acck.sf4st.elon.eu.org"},
+		Token: "testtoken",
+		Reality: &Reality{
+			PubPort: 443, UUID: "11111111-1111-1111-1111-111111111111",
+			PublicKey: "pubkey", ShortID: "abcd",
+		},
+		Hy2: &Hy2{
+			PubPort: 28467, Password: "hy2pass", Obfs: "obfspass", ObfsType: "salamander",
+		},
+		WS:   &WS{Host: "acck.sf4st.elon.eu.org", UUID: "22222222-2222-2222-2222-222222222222", Path: "/ws", PubPort: 443},
+		CFIP: CFIPOpt{NoWetest: true, NoDomains: true},
+	}
+	base := nodeBase(st)
+	ns := buildNodes(st)
+	if len(ns) == 0 {
+		t.Fatal("buildNodes 返回空")
+	}
+	want := map[string]bool{
+		base + "-Reality": true,
+		base + "-Hy2":     true,
+		base + "-CF-WS":   true,
+	}
+	for _, n := range ns {
+		if !want[n.name] {
+			t.Errorf("节点名 %q 不在预期集合 %v 里", n.name, want)
+		}
+		if !strings.Contains(n.link, "#"+frag(n.name)) {
+			t.Errorf("节点 %q 的链接里没有同名 fragment: %q", n.name, n.link)
+		}
+	}
+	if !strings.HasPrefix(base, "acck-") && base != "acck" {
+		t.Errorf("节点名前缀 %q 没有带上 SNI 前缀 acck-", base)
+	}
+	raw, err := base64.StdEncoding.DecodeString(subV2ray(st))
+	if err != nil {
+		t.Fatalf("v2ray 订阅解码失败: %v", err)
+	}
+	if !strings.Contains(string(raw), "#"+frag(base+"-Hy2")) {
+		t.Errorf("v2ray 订阅里没有带前缀的 Hy2 节点名")
+	}
+	clash := subClash(st)
+	if !strings.Contains(clash, base+"-Hy2") {
+		t.Errorf("clash 订阅里没有带前缀的 Hy2 节点名")
 	}
 }
