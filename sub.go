@@ -389,7 +389,7 @@ func frag(s string) string { return url.PathEscape(s) }
 func linkReality(st *State, name string) string {
 	r := st.Reality
 	return fmt.Sprintf("vless://%s@%s?encryption=none&flow=xtls-rprx-vision&security=reality&sni=%s&fp=chrome&pbk=%s&sid=%s&type=tcp#%s",
-		r.UUID, hostPort(strings.Trim(st.srvAddr(), "[]"), r.PubPort), st.TLS.Host, r.PublicKey, r.ShortID, frag(name))
+		r.UUID, hostPort(st.TLS.Host, r.PubPort), st.TLS.Host, r.PublicKey, r.ShortID, frag(name))
 }
 
 func linkAnyTLS(st *State, name string) string {
@@ -424,7 +424,7 @@ func q(s string) string { return strconv.Quote(s) }
 func buildNodes(st *State) []node {
 	var ns []node
 	base := nodeBase(st)
-	hosts := []string{strings.Trim(st.srvAddr(), "[]")}
+	var hosts []string
 	if st.TLS != nil {
 		hosts = append(hosts, st.TLS.Host)
 	}
@@ -433,7 +433,7 @@ func buildNodes(st *State) []node {
 	}
 	warmV6Hosts(hosts)
 	if st.Reality != nil {
-		n := base + "-Reality" + v6Suffix(strings.Trim(st.srvAddr(), "[]"))
+		n := base + "-Reality" + v6Suffix(st.TLS.Host)
 		r := st.Reality
 		ns = append(ns, node{n, linkReality(st, n), fmt.Sprintf(`  - name: %s
     type: vless
@@ -449,7 +449,7 @@ func buildNodes(st *State) []node {
     reality-opts:
       public-key: %s
       short-id: %s
-`, q(n), strings.Trim(st.srvAddr(), "[]"), r.PubPort, r.UUID, st.TLS.Host, r.PublicKey, q(r.ShortID))})
+`, q(n), st.TLS.Host, r.PubPort, r.UUID, st.TLS.Host, r.PublicKey, q(r.ShortID))})
 	}
 	if st.AnyTLS != nil {
 		n := base + "-AnyTLS" + v6Suffix(st.TLS.Host)

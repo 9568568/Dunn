@@ -98,8 +98,9 @@ func TestSrvAddrIPv6Only(t *testing.T) {
 	}
 }
 
-func TestLinkRealityIPv6Only(t *testing.T) {
+func TestLinkRealityUsesNodeDomain(t *testing.T) {
 	st := &State{
+		IP4: "154.49.152.28",
 		IP6: "2001:db8::1",
 		TLS: &TLSHost{Host: "node.example.org"},
 		Reality: &Reality{
@@ -110,10 +111,10 @@ func TestLinkRealityIPv6Only(t *testing.T) {
 		},
 	}
 	link := linkReality(st, "vps-Reality")
-	if !strings.HasPrefix(link, "vless://8f5b06a8-c62b-4576-b403-3565711432c9@[2001:db8::1]:443?") {
+	if !strings.HasPrefix(link, "vless://8f5b06a8-c62b-4576-b403-3565711432c9@node.example.org:443?") {
 		t.Errorf("Reality link = %q", link)
 	}
-	if !strings.Contains(link, "sni=node.example.org") || strings.Contains(link, "104.28.") {
+	if !strings.Contains(link, "sni=node.example.org") || strings.Contains(link, "154.49.152.28") || strings.Contains(link, "2001:db8::1") {
 		t.Errorf("Reality link SNI/address wrong: %q", link)
 	}
 }

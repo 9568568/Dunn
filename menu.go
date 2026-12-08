@@ -62,7 +62,7 @@ func showLinks(st *State) {
 	}
 	base := nodeBase(st)
 	if st.Reality != nil {
-		l := linkReality(st, base+"-Reality"+v6Suffix(strings.Trim(st.srvAddr(), "[]")))
+		l := linkReality(st, base+"-Reality"+v6Suffix(st.TLS.Host))
 		b.WriteString("【Reality 偷自己】直连，速度最好\n" + l + "\n\n")
 		qrs = append(qrs, l)
 	}

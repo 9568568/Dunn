@@ -58,7 +58,7 @@ dun uninstall            # 全部卸载
 - `…/sub`：v2rayN、Shadowrocket、NekoBox 用
 - `…/clash`：Clash Verge、FlClash 这类 mihomo 客户端用，自带「自动选择」分组
 
-没装 CF WS 的话，订阅走 Reality 的端口，在菜单里改了 Reality 端口，订阅地址会跟着变，dun 会把新地址打出来，客户端里要删掉旧订阅重新导入。装了 CF WS 的话，订阅走 CF WS 的域名，不跟端口走，VPS 的 IP 被墙了也能更新。订阅里除了原始的 CF WS 节点，还会带上一批优选地址：
+Reality 节点的订阅地址用节点域名，不用机器 IP。没装 CF WS 的话，订阅走 Reality 的端口，在菜单里改了 Reality 端口，订阅地址会跟着变，dun 会把新地址打出来，客户端里要删掉旧订阅重新导入。装了 CF WS 的话，订阅走 CF WS 的域名，不跟端口走，VPS 的 IP 被墙了也能更新。订阅里除了原始的 CF WS 节点，还会带上一批优选地址：
 
 - wetest 的三网优选 IP，每 3 小时自动刷新
 - 内置优选域名，刷新时逐个解析，解析不到 Cloudflare 的自动剔除
@@ -326,7 +326,7 @@ Let's Encrypt 是顺着公网的 NS 委托去查验证记录的，域名的 NS �
 
 自查：机器上跑 `curl -4 -s https://1.1.1.1/cdn-cgi/trace`，看 `ip=` 这一行。如果这个 IP 落在 Cloudflare 的地址段里（比如 `104.28.x.x`），就是中招了。
 
-本仓库已修：`detectIP` 检测到落在 Cloudflare 地址段的 IPv4 就直接丢弃，机器按纯 IPv6 处理——只同步 AAAA 解析，链接用 IPv6 地址；`syncIP` 里还有第二道防线，万一检测到的 IPv4 还是 Cloudflare 的地址，会跳过 A 记录同步并打印警告，不会再把 CF 出口 IP 写进 DNS 和链接。升级到本仓库的新版后跑一次 `dun syncip`，解析就会改回 AAAA。
+本仓库已修：`detectIP` 检测到落在 Cloudflare 地址段的 IPv4 就直接丢弃，机器按纯 IPv6 处理——只同步 AAAA 解析，Reality 链接用节点域名；`syncIP` 里还有第二道防线，万一检测到的 IPv4 还是 Cloudflare 的地址，会跳过 A 记录同步并打印警告，不会再把 CF 出口 IP 写进 DNS 和链接。升级到本仓库的新版后跑一次 `dun syncip`，解析就会改回 AAAA。
 
 已经中招、还没升级的：先升级，再跑一次 `dun syncip`；或者手动在 Cloudflare 后台把两条记录改成 AAAA 指向机器真实的 IPv6（直连域名灰云、WS 域名橙云），`state.json` 里的 `ip4` 清空，再重新生成链接。注意：没修好的旧版不要再跑 `syncip`，跑一次就又写坏一次。
 

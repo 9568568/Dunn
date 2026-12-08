@@ -186,6 +186,16 @@ func TestBuildNodesSniPrefix(t *testing.T) {
 	if !strings.HasPrefix(base, "acck-") && base != "acck" {
 		t.Errorf("节点名前缀 %q 没有带上 SNI 前缀 acck-", base)
 	}
+	for _, n := range ns {
+		if strings.Contains(n.name, "-Reality") {
+			if !strings.Contains(n.link, "@acck.sf4st.elon.eu.org:443?") || strings.Contains(n.link, "@1.2.3.4:") {
+				t.Errorf("Reality 链接应使用节点域名：%q", n.link)
+			}
+			if !strings.Contains(n.clash, "server: acck.sf4st.elon.eu.org") || strings.Contains(n.clash, "server: 1.2.3.4") {
+				t.Errorf("Reality Clash 节点应使用节点域名：%q", n.clash)
+			}
+		}
+	}
 	raw, err := base64.StdEncoding.DecodeString(subV2ray(st))
 	if err != nil {
 		t.Fatalf("v2ray 订阅解码失败: %v", err)
